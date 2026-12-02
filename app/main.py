@@ -1,8 +1,22 @@
 """FastAPI application entrypoint."""
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func, select
 
+from app.cli.import_legacy import auto_seed_if_empty
 from app.core.config import settings
+from app.db.database import SessionLocal, init_db
+from app.db.models import LegalCase
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    with SessionLocal() as db:
+        auto_seed_if_empty(db)
+    yield
 
 
 def create_app() -> FastAPI:
@@ -14,6 +28,7 @@ def create_app() -> FastAPI:
             "court-aware geospatial disambiguation, comparative clustering, and "
             "lawmaker crime intelligence API."
         ),
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -26,10 +41,13 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["Health"])
     def health_check():
+        with SessionLocal() as db:
+            total_cases = db.scalar(select(func.count()).select_from(LegalCase)) or 0
         return {
             "status": "ok",
             "app": settings.app_name,
             "version": settings.app_version,
+            "total_cases": total_cases,
         }
 
     return app

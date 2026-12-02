@@ -1,0 +1,48 @@
+"""API endpoints for comparative clustering benchmarks and live experiments."""
+from __future__ import annotations
+
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.db.models import ClusteringRun
+from app.services.clustering import run_comparative_clustering, serialize_clustering_run
+
+router = APIRouter(prefix="/api/clustering", tags=["Clustering Engine"])
+
+
+class RunClusteringRequest(BaseModel):
+    corpus_scope: str = Field(default="combined", pattern="^(supreme_court|high_court|combined)$")
+    algorithms: List[str] = Field(default=["kmeans", "gmm", "lda", "dbscan"])
+    k: int = Field(default=8, ge=2, le=30)
+    max_cases: int = Field(default=800, ge=50, le=3000)
+
+
+@router.get("/runs")
+def list_clustering_runs(
+    corpus_scope: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    q = select(ClusteringRun).order_by(ClusteringRun.id.desc())
+    if corpus_scope and corpus_scope != "all":
+        q = q.where(ClusteringRun.corpus_scope == corpus_scope)
+    runs = db.scalars(q).all()
+    return {"runs": [serialize_clustering_run(r) for r in runs]}
+
+
+@router.post("/run")
+def execute_clustering_experiment(payload: RunClusteringRequest, db: Session = Depends(get_db)):
+    try:
+        return run_comparative_clustering(
+            db=db,
+            corpus_scope=payload.corpus_scope,
+            algorithms=payload.algorithms,
+            k=payload.k,
+            max_cases=payload.max_cases,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

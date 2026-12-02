@@ -9,6 +9,7 @@ import os
 import time
 
 import gradio as gr
+from starlette.routing import Mount
 
 from app.cli.import_legacy import auto_seed_if_empty
 from app.db.database import SessionLocal, init_db
@@ -69,8 +70,8 @@ if __name__ == "__main__":
         server_port=port,
         prevent_thread_lock=True,
     )
-    # Mount the entire FastAPI app (with CORSMiddleware + all /api/* routes) onto Gradio's live server
+    # Insert FastAPI /api mount at index 0 so it takes priority BEFORE Gradio's SPA catch-all route
     if getattr(demo, "app", None) is not None:
-        demo.app.mount("/api", _PrefixRestoreASGI(fastapi_app, "/api"))
+        demo.app.router.routes.insert(0, Mount("/api", app=_PrefixRestoreASGI(fastapi_app, "/api")))
     while True:
         time.sleep(3600)

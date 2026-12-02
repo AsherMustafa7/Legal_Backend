@@ -1,15 +1,17 @@
-"""API endpoints for comparative clustering benchmarks and live experiments."""
+"""API endpoints for comparative clustering benchmarks, 2D projection, live runs, and auto-clustering status."""
 from __future__ import annotations
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.database import get_db
 from app.db.models import ClusteringRun
+from app.services.auto_cluster import get_auto_cluster_status
 from app.services.clustering import (
     compute_2d_cluster_projection,
     run_comparative_clustering,
@@ -19,11 +21,25 @@ from app.services.clustering import (
 router = APIRouter(prefix="/api/clustering", tags=["Clustering Engine"])
 
 
+def _require_admin_if_configured(x_admin_key: Optional[str] = Header(default=None)) -> None:
+    expected = settings.admin_api_key.strip()
+    if expected and x_admin_key != expected:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin API key required for manual clustering on this hosted instance.",
+        )
+
+
 class RunClusteringRequest(BaseModel):
     corpus_scope: str = Field(default="combined", pattern="^(supreme_court|high_court|combined)$")
     algorithms: List[str] = Field(default=["kmeans", "gmm", "lda", "dbscan"])
     k: int = Field(default=8, ge=2, le=30)
     max_cases: int = Field(default=800, ge=50, le=3000)
+
+
+@router.get("/status")
+def clustering_auto_status(db: Session = Depends(get_db)):
+    return get_auto_cluster_status(db)
 
 
 @router.get("/runs")
@@ -58,7 +74,7 @@ def get_cluster_projection_2d(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/run")
+@router.post("/run", dependencies=[Depends(_require_admin_if_configured)])
 def execute_clustering_experiment(payload: RunClusteringRequest, db: Session = Depends(get_db)):
     try:
         return run_comparative_clustering(

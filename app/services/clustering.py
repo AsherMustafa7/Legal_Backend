@@ -151,6 +151,7 @@ def run_comparative_clustering(
 
     eff_k = max(2, min(k, len(cases) // 5))
     raw_assignments: Dict[str, np.ndarray] = {}
+    mapped_by_algo: Dict[str, List[str]] = {}
     created_runs: List[ClusteringRun] = []
 
     for algo in algos:
@@ -177,7 +178,8 @@ def run_comparative_clustering(
 
         raw_assignments[algo] = preds
         sil, ch, db_idx = _safe_metrics(X_svd, preds)
-        _, label_dist, coverage = _assign_majority_seed_labels(preds, primary_labels)
+        mapped_labels, label_dist, coverage = _assign_majority_seed_labels(preds, primary_labels)
+        mapped_by_algo[algo] = mapped_labels
         top_terms = _extract_top_terms(docs, preds, top_n=7)
         num_clusters = len(set(int(x) for x in preds if int(x) != -1))
 
@@ -196,6 +198,23 @@ def run_comparative_clustering(
             notes=note,
         )
         created_runs.append(run)
+
+    # Stamp per-case ML cluster labels & majority-vote consensus back onto legal_cases
+    for idx, case_obj in enumerate(cases):
+        votes: List[str] = []
+        for algo_name, col_attr in (
+            ("kmeans", "cluster_kmeans"),
+            ("gmm", "cluster_gmm"),
+            ("lda", "cluster_lda"),
+            ("dbscan", "cluster_dbscan"),
+        ):
+            if algo_name in mapped_by_algo:
+                lbl = mapped_by_algo[algo_name][idx]
+                setattr(case_obj, col_attr, lbl)
+                if lbl not in ("unlabeled", "outlier"):
+                    votes.append(lbl)
+        if votes:
+            case_obj.consensus_label = Counter(votes).most_common(1)[0][0]
 
     # Compute pairwise ARI / NMI across algorithms in this experiment
     pairwise: Dict[str, dict] = {}

@@ -454,5 +454,10 @@ def get_case_detail(case_id: int, db: Session = Depends(get_db)):
         "keywords": json.loads(case.keywords_json or "[]"),
         "entities": json.loads(case.entities_json or "{}"),
         "extraction_tiers": json.loads(case.extraction_tiers_json or "[]"),
+        "cluster_kmeans": case.cluster_kmeans,
+        "cluster_gmm": case.cluster_gmm,
+        "cluster_lda": case.cluster_lda,
+        "cluster_dbscan": case.cluster_dbscan,
+        "consensus_label": case.consensus_label,
         "summary": case.summary,
     }

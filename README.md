@@ -1,8 +1,14 @@
-# Legal_Backend
+# Legal_Backend — NyayaGeo API & ML Pipeline
 
 **Indian Judicial Crime Analytics & Geospatial Intelligence Platform — Backend API & ML Pipeline**
 
-> **Branch Policy:** The `main` branch intentionally contains only this `README.md`. All application code, ML pipelines, and API modules live on the `develop` branch (integrated via `feature/*` branches). After cloning, switch to `develop`:
+### Live Deployment (Try It Right Now!)
+- **Live Web App (Frontend on Vercel):** https://legal-frontend-eta.vercel.app/
+- **Live Backend API & Swagger Docs (Hugging Face Spaces):** https://ashermustafa7-legal-backend.hf.space/docs
+- **Live Health Check (`32,910` Cases on Neon PostgreSQL):** https://ashermustafa7-legal-backend.hf.space/api/health
+- **Feature-by-Feature Deep-Dive Docs:** [`docs/README.md`](./docs/README.md)
+
+> **Branch Policy:** The `main` branch intentionally contains only this `README.md`. All application code, ML pipelines, feature documentation, and API modules live on the `develop` branch (integrated via `feature/*` branches). After cloning, switch to `develop`:
 > ```bash
 > git checkout develop
 > ```

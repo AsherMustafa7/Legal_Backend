@@ -84,6 +84,17 @@ class IngestionBatch(Base):
     )
 
 
+class SystemState(Base):
+    __tablename__ = "system_state"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value_int: Mapped[int] = mapped_column(Integer, default=0)
+    value_text: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
 class ClusteringRun(Base):
     __tablename__ = "clustering_runs"
 

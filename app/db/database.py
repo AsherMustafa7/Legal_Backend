@@ -18,12 +18,13 @@ def _ensure_sqlite_dir(url: str) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
 
 
-_ensure_sqlite_dir(settings.database_url)
+_db_url = settings.normalized_database_url
+_ensure_sqlite_dir(_db_url)
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=connect_args, future=True)
+connect_args = {"check_same_thread": False} if _db_url.startswith("sqlite") else {}
+engine = create_engine(_db_url, connect_args=connect_args, pool_pre_ping=True, future=True)
 
-if settings.database_url.startswith("sqlite"):
+if _db_url.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _connection_record):
         cursor = dbapi_connection.cursor()

@@ -126,6 +126,19 @@ python -m app.cli.import_legacy \
 
 ---
 
+## Feature-by-Feature Deep Dive Documentation
+
+Want a fun, file-by-file walkthrough of every feature (plus every bug and cloud deployment battle we fought and fixed)? Start at **[`docs/README.md`](./docs/README.md)**:
+
+- [01 — Database, 36-State Geocoding, IPC ↔ BNS Crosswalk & Corpus Cleaning](./docs/01-database-geocoding-and-ingestion/README.md)
+- [02 — 3-Tier Legal PDF & Text Extraction Pipeline](./docs/02-three-tier-extraction-pipeline/README.md)
+- [03 — Indian Legal Gatekeeper, 3-Layer Deduplication & Batch Ingestion](./docs/03-legal-gatekeeper-dedup-and-batch-ingestion/README.md)
+- [04 — Comparative ML Clustering Lab & Threshold Auto-Reclustering](./docs/04-comparative-ml-clustering-and-auto-reclustering/README.md)
+- [05 — Geospatial Semantic Zoom, Choropleth & Lawmaker Policy Analytics](./docs/05-geospatial-semantic-zoom-and-policy-analytics/README.md)
+- [06 — Cloud Deployment (Hugging Face Spaces + Neon) & Fast HTTPS Bulk Sync](./docs/06-cloud-deployment-hf-spaces-neon-and-https-sync/README.md)
+
+---
+
 ## Companion Frontend
 
 Run [Legal_Frontend](https://github.com/AsherMustafa7/Legal_Frontend) on `http://localhost:5173` to explore the interactive India Crime Map, Clustering Lab, Live PDF Extractor, and Lawmaker Policy Insights dashboard.

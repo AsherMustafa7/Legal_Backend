@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+.env.local
+
+# Local runtime databases & uploaded PDFs (keep sample_cases.jsonl & reference JSONs tracked)
+data/legal_cases.db
+data/legal_cases.db-*
+uploads/
+outputs/
+*.sqlite
+*.sqlite3
+*.xlsx
+*.pdf
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

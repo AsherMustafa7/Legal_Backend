@@ -2,14 +2,14 @@
 Hugging Face Spaces (Free Gradio / ZeroGPU SDK) entrypoint.
 
 Launches via Gradio's native `demo.launch()` so ZeroGPU registers `@spaces.GPU` cleanly,
-then mounts our full FastAPI application (including CORSMiddleware and all `/api/*` routes)
-at `/api` via a lightweight ASGI prefix-restoring wrapper.
+while intercepting `uvicorn.Config` with a lightweight ASGI router so all `/api/*`, `/docs`,
+and `/openapi.json` traffic goes directly to our FastAPI app (with full CORSMiddleware)
+and `/` goes to the Gradio status page.
 """
 import os
-import time
 
 import gradio as gr
-from starlette.routing import Mount
+import uvicorn
 
 from app.cli.import_legacy import auto_seed_if_empty
 from app.db.database import SessionLocal, init_db
@@ -26,20 +26,33 @@ except Exception:
         return f"NyayaGeo probe: {note}"
 
 
-class _PrefixRestoreASGI:
-    """Restores `/api` onto ASGI scope['path'] when mounted on Gradio's Starlette app at `/api`."""
+class _HybridASGI:
+    """Routes `/api/*` and Swagger `/docs` directly to FastAPI; everything else to Gradio."""
 
-    def __init__(self, asgi_app, prefix: str = "/api"):
-        self.asgi_app = asgi_app
-        self.prefix = prefix
+    def __init__(self, api_app, gradio_app):
+        self.api_app = api_app
+        self.gradio_app = gradio_app
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") in ("http", "websocket"):
-            scope = dict(scope)
-            scope["path"] = self.prefix + scope.get("path", "")
-            scope["root_path"] = ""
-        await self.asgi_app(scope, receive, send)
+            path = scope.get("path", "")
+            if path.startswith("/api") or path in ("/docs", "/openapi.json", "/redoc"):
+                await self.api_app(scope, receive, send)
+                return
+        await self.gradio_app(scope, receive, send)
 
+
+# Wrap uvicorn.Config so Gradio's native launch() serves our _HybridASGI dispatcher
+_orig_uvicorn_config_init = uvicorn.Config.__init__
+
+
+def _patched_uvicorn_config_init(self, app, *args, **kwargs):
+    if not isinstance(app, _HybridASGI):
+        app = _HybridASGI(fastapi_app, app)
+    return _orig_uvicorn_config_init(self, app, *args, **kwargs)
+
+
+uvicorn.Config.__init__ = _patched_uvicorn_config_init
 
 # Ensure Neon PostgreSQL / SQLite tables exist & auto-seed sample data on Space startup
 init_db()
@@ -54,6 +67,7 @@ with gr.Blocks(title="NyayaGeo — Indian Judicial Crime Analytics API") as demo
         This Space serves the **FastAPI** backend for the Indian Judicial Crime Analytics & Geospatial Intelligence platform.
 
         - **Health Check:** [`/api/health`](/api/health)
+        - **Interactive Swagger Docs:** [`/docs`](/docs)
         - **Semantic Zoom Map Clusters:** [`/api/map/clusters?level=state`](/api/map/clusters?level=state)
         - **Auto-Clustering Status:** [`/api/clustering/status`](/api/clustering/status)
         """
@@ -65,20 +79,4 @@ with gr.Blocks(title="NyayaGeo — Indian Judicial Crime Analytics API") as demo
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT") or os.environ.get("GRADIO_SERVER_PORT") or 7860)
-    launched_app, _, _ = demo.launch(
-        server_name="0.0.0.0",
-        server_port=port,
-        prevent_thread_lock=True,
-    )
-    target_app = (
-        launched_app
-        or getattr(demo, "app", None)
-        or (getattr(getattr(demo, "server", None), "config", None) and demo.server.config.app)
-    )
-    if target_app is not None and hasattr(target_app, "router"):
-        target_app.router.routes.insert(0, Mount("/api", app=_PrefixRestoreASGI(fastapi_app, "/api")))
-        print(f"[NyayaGeo] Mounted FastAPI /api onto Gradio app ({len(target_app.router.routes)} routes)")
-    else:
-        print(f"[NyayaGeo] WARNING: Could not locate Gradio FastAPI app object: {type(target_app)}")
-    while True:
-        time.sleep(3600)
+    demo.launch(server_name="0.0.0.0", server_port=port)

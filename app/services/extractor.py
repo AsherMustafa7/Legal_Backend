@@ -52,14 +52,26 @@ def is_spacy_available() -> bool:
     return get_spacy_nlp() is not None
 
 
+_OLLAMA_CACHE: Tuple[float, bool] = (0.0, False)
+
+
 def is_ollama_available() -> bool:
+    global _OLLAMA_CACHE
     if not settings.ollama_enabled:
         return False
+    import time
+
+    now = time.monotonic()
+    if now - _OLLAMA_CACHE[0] < 30.0:
+        return _OLLAMA_CACHE[1]
+    ok = False
     try:
-        r = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=1.2)
-        return r.status_code == 200
+        r = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=0.3)
+        ok = r.status_code == 200
     except Exception:
-        return False
+        ok = False
+    _OLLAMA_CACHE = (now, ok)
+    return ok
 
 
 # ------------------------------------------------------------------

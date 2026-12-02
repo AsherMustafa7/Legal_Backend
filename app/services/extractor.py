@@ -79,7 +79,7 @@ def is_ollama_available() -> bool:
 # Clean Compiled Legal Regexes
 # ------------------------------------------------------------------
 CASE_TITLE_RE = re.compile(
-    r"(?P<p1>[A-Z][A-Za-z0-9\s\.\&\-\(\)]{1,90}?)\s+v(?:s\.?|ersus)\s+(?P<p2>[A-Z][A-Za-z0-9\s\.\&\-\(\)]{1,90}?)(?:\s+on\s+\d|\r?\n|$)",
+    r"(?P<p1>[A-Z][A-Za-z0-9 \t\.\&\-\(\)]{1,90}?)[ \t]+v(?:s\.?|ersus)[ \t]+(?P<p2>[A-Z][A-Za-z0-9 \t\.\&\-\(\)]{1,90}?)(?:[ \t]+on[ \t]+\d|\r?\n|$)",
     re.I,
 )
 

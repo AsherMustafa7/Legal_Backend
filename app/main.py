@@ -9,7 +9,7 @@ from app.cli.import_legacy import auto_seed_if_empty
 from app.core.config import settings
 from app.db.database import SessionLocal, init_db
 from app.db.models import LegalCase
-from app.routers import clustering, extraction
+from app.routers import analytics, clustering, extraction, geospatial
 from app.services.extractor import is_ollama_available, is_spacy_available
 
 
@@ -56,6 +56,8 @@ def create_app() -> FastAPI:
 
     app.include_router(extraction.router)
     app.include_router(clustering.router)
+    app.include_router(geospatial.router)
+    app.include_router(analytics.router)
 
     return app
 

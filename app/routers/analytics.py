@@ -9,7 +9,9 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.bns_crosswalk import IPC_TO_BNS
 from app.core.crime_taxonomy import format_crime_label, get_crime_color
+from app.core.state_populations import STATE_POPULATION_MILLIONS, compute_rate_per_10m
 from app.db.database import get_db
 from app.db.models import LegalCase
 from app.services.extractor import is_ollama_available, is_spacy_available
@@ -166,6 +168,8 @@ def get_regional_policy_insights(
             {
                 "state": st,
                 "total_cases": tot,
+                "population_millions": STATE_POPULATION_MILLIONS.get(st),
+                "cases_per_10m": compute_rate_per_10m(tot, st),
                 "dominant_crime": dom_slug,
                 "dominant_crime_display": dom_disp,
                 "dominant_crime_color": get_crime_color(dom_slug),
@@ -212,7 +216,16 @@ def get_regional_policy_insights(
         for slug, cnt in crime_totals.most_common(15)
     ]
 
-    top_ipc_sections = [{"section": f"IPC §{sec}", "count": cnt} for sec, cnt in ipc_totals.most_common(15)]
+    top_ipc_sections = [
+        {
+            "section": f"IPC §{sec}",
+            "ipc": sec,
+            "bns": f"BNS §{IPC_TO_BNS[sec]['bns']}" if sec in IPC_TO_BNS else None,
+            "offence": IPC_TO_BNS[sec]["offence"] if sec in IPC_TO_BNS else None,
+            "count": cnt,
+        }
+        for sec, cnt in ipc_totals.most_common(15)
+    ]
 
     yearly_trend = [
         {"year": yr, **vals}

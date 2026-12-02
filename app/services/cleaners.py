@@ -137,18 +137,76 @@ CRIME_PRIORITY_ORDER = [
 _PRIORITY_RANK = {lbl: idx for idx, lbl in enumerate(CRIME_PRIORITY_ORDER)}
 
 
+CANONICAL_HIGH_COURTS: List[Tuple[str, str]] = [
+    ("ALLAHABAD", "Allahabad High Court"),
+    ("LUCKNOW", "Allahabad High Court"),
+    ("BOMBAY", "Bombay High Court"),
+    ("MUMBAI", "Bombay High Court"),
+    ("NAGPUR", "Bombay High Court"),
+    ("AURANGABAD", "Bombay High Court"),
+    ("CALCUTTA", "Calcutta High Court"),
+    ("KOLKATA", "Calcutta High Court"),
+    ("MADRAS", "Madras High Court"),
+    ("CHENNAI", "Madras High Court"),
+    ("MADURAI", "Madras High Court"),
+    ("DELHI", "Delhi High Court"),
+    ("KERALA", "Kerala High Court"),
+    ("ERNAKULAM", "Kerala High Court"),
+    ("KARNATAKA", "Karnataka High Court"),
+    ("BENGALURU", "Karnataka High Court"),
+    ("BANGALORE", "Karnataka High Court"),
+    ("GUJARAT", "Gujarat High Court"),
+    ("AHMEDABAD", "Gujarat High Court"),
+    ("PATNA", "Patna High Court"),
+    ("PUNJAB", "Punjab and Haryana High Court"),
+    ("HARYANA", "Punjab and Haryana High Court"),
+    ("CHANDIGARH", "Punjab and Haryana High Court"),
+    ("RAJASTHAN", "Rajasthan High Court"),
+    ("JODHPUR", "Rajasthan High Court"),
+    ("JAIPUR", "Rajasthan High Court"),
+    ("JHARKHAND", "Jharkhand High Court"),
+    ("RANCHI", "Jharkhand High Court"),
+    ("MADHYA PRADESH", "Madhya Pradesh High Court"),
+    ("JABALPUR", "Madhya Pradesh High Court"),
+    ("INDORE", "Madhya Pradesh High Court"),
+    ("GWALIOR", "Madhya Pradesh High Court"),
+    ("CHHATTISGARH", "Chhattisgarh High Court"),
+    ("BILASPUR", "Chhattisgarh High Court"),
+    ("ORISSA", "Orissa High Court"),
+    ("ODISHA", "Orissa High Court"),
+    ("CUTTACK", "Orissa High Court"),
+    ("GAUHATI", "Gauhati High Court"),
+    ("GUWAHATI", "Gauhati High Court"),
+    ("SIKKIM", "Sikkim High Court"),
+    ("MANIPUR", "Manipur High Court"),
+    ("MEGHALAYA", "Meghalaya High Court"),
+    ("TRIPURA", "Tripura High Court"),
+    ("JAMMU", "Jammu & Kashmir and Ladakh High Court"),
+    ("KASHMIR", "Jammu & Kashmir and Ladakh High Court"),
+    ("SRINAGAR", "Jammu & Kashmir and Ladakh High Court"),
+    ("ANDHRA PRADESH", "Andhra Pradesh High Court"),
+    ("TELANGANA", "Telangana High Court"),
+    ("HYDERABAD", "Telangana High Court"),
+    ("UTTARAKHAND", "Uttarakhand High Court"),
+    ("NAINITAL", "Uttarakhand High Court"),
+    ("HIMACHAL", "Himachal Pradesh High Court"),
+    ("SHIMLA", "Himachal Pradesh High Court"),
+]
+
+
 def clean_court_name(raw_court: Optional[str], source_corpus: str = "") -> Tuple[str, str]:
-    """Return (court_level, clean_court_name)."""
+    """Return (court_level, canonical_court_name)."""
     if raw_court:
         first_line = str(raw_court).split("\n")[0].strip()
         first_line = re.sub(r"\s+", " ", first_line)
-        # Strip trailing case-type artifacts accidentally captured by legacy regex
         first_line = re.sub(r"\b(PRESENT|DATED|CIVIL|CRIMINAL|WRIT|LETTERS|APPEAL|WP|CR)\b.*$", "", first_line, flags=re.I).strip(" ,-.:;")
         upper = first_line.upper()
         if "SUPREME COURT" in upper:
             return "Supreme Court", "Supreme Court of India"
         if "HIGH COURT" in upper:
-            # Canonicalize capitalization nicely
+            for kw, canonical in CANONICAL_HIGH_COURTS:
+                if kw in upper:
+                    return "High Court", canonical
             cleaned = re.sub(r"\s+", " ", first_line).title()
             cleaned = cleaned.replace(" Of ", " of ").replace(" At ", " at ").replace(" And ", " and ").replace(" For ", " for ")
             return "High Court", cleaned[:140]

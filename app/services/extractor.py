@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 
+from app.core.bns_crosswalk import enrich_ipc_with_bns, lookup_bns_to_ipc
 from app.core.config import settings
 from app.core.crime_taxonomy import format_crime_label, get_crime_color
 from app.services.cleaners import (
@@ -89,6 +90,11 @@ COURT_RE = re.compile(
 
 SECTION_RE = re.compile(
     r"(?:(?:IPC\s*)?(?:S\.|Sec(?:tion)?s?\.?)\s*([1-5]\d{2}[A-Z]?(?:\s*(?:,|/|and)\s*[1-5]\d{2}[A-Z]?)*))",
+    re.I,
+)
+
+BNS_SECTION_RE = re.compile(
+    r"(?:(?:BNS|Bharatiya\s+Nyaya\s+Sanhita)\s*(?:,?\s*2023)?\s*(?:S\.|Sec(?:tion)?s?\.?)\s*(\d{2,3})|(?:S\.|Sec(?:tion)?s?\.?)\s*(\d{2,3})(?:\(\d+\))?\s*(?:of\s+the\s+)?(?:BNS|Bharatiya\s+Nyaya\s+Sanhita))",
     re.I,
 )
 
@@ -647,16 +653,31 @@ def extract_case_from_text(
     judgment_date = found_dates[0] if found_dates else None
     judgment_year = parse_year(judgment_date, fallback_text=file_name)
 
-    # 4. IPC Sections & Canonical Acts
+    # 4. IPC & BNS 2023 Sections + Canonical Acts
     raw_secs: List[str] = []
     for match_group in SECTION_RE.findall(text):
         raw_secs.extend(re.findall(r"[1-5]\d{2}[A-Z]?", match_group))
+
+    bns_crime_hints: set[str] = set()
+    for m_bns in BNS_SECTION_RE.finditer(text):
+        bns_num = m_bns.group(1) or m_bns.group(2)
+        if bns_num:
+            mapped = lookup_bns_to_ipc(bns_num)
+            if mapped:
+                raw_secs.append(mapped["ipc"])
+                if mapped.get("crime_slug"):
+                    bns_crime_hints.add(mapped["crime_slug"])
+
     ipc_sections = clean_ipc_sections(raw_secs)
+    ipc_bns_mappings = enrich_ipc_with_bns(ipc_sections)
     acts = [name for name, pat in CANONICAL_ACT_PATTERNS if pat.search(text)]
+    if BNS_SECTION_RE.search(text) or re.search(r"\bBharatiya\s+Nyaya\s+Sanhita\b|\bBNS\b", text):
+        if "Bharatiya Nyaya Sanhita (BNS, 2023)" not in acts:
+            acts.append("Bharatiya Nyaya Sanhita (BNS, 2023)")
 
     # 5. Seed-Based Crime Labeling (Sections -> Acts -> Triggers)
     lower_text = text.lower()
-    matched_labels: set[str] = set()
+    matched_labels: set[str] = set(bns_crime_hints)
     matched_keywords: set[str] = set()
     ipc_set = set(ipc_sections)
 
@@ -766,6 +787,7 @@ def extract_case_from_text(
         "color": get_crime_color(primary_label),
         "crime_labels": crime_labels,
         "ipc_sections": ipc_sections,
+        "ipc_bns_mappings": ipc_bns_mappings,
         "acts": acts,
         "keywords": sorted(matched_keywords)[:20],
         "entities": {"persons": persons, "gpes": gpes},

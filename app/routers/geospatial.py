@@ -10,8 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.bns_crosswalk import enrich_ipc_with_bns
 from app.core.config import settings
 from app.core.crime_taxonomy import GEOJSON_STATE_ALIASES, format_crime_label, get_crime_color
+from app.core.state_populations import STATE_POPULATION_MILLIONS, compute_rate_per_10m
 from app.db.database import get_db
 from app.db.models import LegalCase
 
@@ -236,6 +238,8 @@ def get_state_choropleth(
             {
                 "state": st,
                 "total_cases": total,
+                "population_millions": STATE_POPULATION_MILLIONS.get(st),
+                "cases_per_10m": compute_rate_per_10m(total, st),
                 "dominant_crime": dom_slug,
                 "dominant_crime_display": format_crime_label(dom_slug),
                 "dominant_crime_color": get_crime_color(dom_slug),
@@ -262,6 +266,7 @@ def get_case_detail(case_id: int, db: Session = Depends(get_db)):
     case = db.get(LegalCase, case_id)
     if not case:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    ipc_secs = json.loads(case.ipc_sections_json or "[]")
     return {
         "id": case.id,
         "file_name": case.file_name,
@@ -287,7 +292,8 @@ def get_case_detail(case_id: int, db: Session = Depends(get_db)):
         "primary_crime_display": format_crime_label(case.primary_crime_label),
         "color": get_crime_color(case.primary_crime_label),
         "crime_labels": json.loads(case.crime_labels_json or "[]"),
-        "ipc_sections": json.loads(case.ipc_sections_json or "[]"),
+        "ipc_sections": ipc_secs,
+        "ipc_bns_mappings": enrich_ipc_with_bns(ipc_secs),
         "acts": json.loads(case.acts_json or "[]"),
         "keywords": json.loads(case.keywords_json or "[]"),
         "entities": json.loads(case.entities_json or "{}"),

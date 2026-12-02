@@ -79,4 +79,5 @@ with gr.Blocks(title="NyayaGeo — Indian Judicial Crime Analytics API") as demo
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT") or os.environ.get("GRADIO_SERVER_PORT") or 7860)
-    demo.launch(server_name="0.0.0.0", server_port=port)
+    # ssr_mode=False disables Gradio 6's SvelteKit Node proxy so uvicorn serves port 7860 directly
+    demo.launch(server_name="0.0.0.0", server_port=port, ssr_mode=False)

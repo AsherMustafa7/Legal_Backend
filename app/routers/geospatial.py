@@ -94,11 +94,25 @@ def get_map_cases(
     year_from: Optional[int] = Query(default=None),
     year_to: Optional[int] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    min_lat: Optional[float] = Query(default=None),
+    max_lat: Optional[float] = Query(default=None),
+    min_lon: Optional[float] = Query(default=None),
+    max_lon: Optional[float] = Query(default=None),
     limit: int = Query(default=2500, ge=50, le=8000),
     db: Session = Depends(get_db),
 ):
+    base_where = [LegalCase.latitude.is_not(None), LegalCase.longitude.is_not(None)]
+    if min_lat is not None:
+        base_where.append(LegalCase.latitude >= min_lat)
+    if max_lat is not None:
+        base_where.append(LegalCase.latitude <= max_lat)
+    if min_lon is not None:
+        base_where.append(LegalCase.longitude >= min_lon)
+    if max_lon is not None:
+        base_where.append(LegalCase.longitude <= max_lon)
+
     base_count = _apply_case_filters(
-        select(func.count()).select_from(LegalCase).where(LegalCase.latitude.is_not(None)),
+        select(func.count()).select_from(LegalCase).where(*base_where),
         court_level=court_level,
         court_name=court_name,
         crime_labels=crime_label,
@@ -127,7 +141,7 @@ def get_map_cases(
             LegalCase.primary_crime_label,
             LegalCase.crime_labels_json,
             LegalCase.ipc_sections_json,
-        ).where(LegalCase.latitude.is_not(None)),
+        ).where(*base_where),
         court_level=court_level,
         court_name=court_name,
         crime_labels=crime_label,
@@ -259,6 +273,148 @@ def get_state_choropleth(
         )
 
     return {"states": result}
+
+
+@router.get("/api/map/clusters")
+def get_semantic_zoom_clusters(
+    level: str = Query(default="state", pattern="^(state|district)$"),
+    court_level: Optional[str] = Query(default=None),
+    court_name: Optional[str] = Query(default=None),
+    crime_label: Optional[List[str]] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    ipc_section: Optional[str] = Query(default=None),
+    year_from: Optional[int] = Query(default=None),
+    year_to: Optional[int] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    min_lat: Optional[float] = Query(default=None),
+    max_lat: Optional[float] = Query(default=None),
+    min_lon: Optional[float] = Query(default=None),
+    max_lon: Optional[float] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Server-side SQL aggregation for Semantic Zoom bubbles (zero sampling, zero pin clutter).
+      - level='state': aggregates all matching cases into 1 bubble per Indian State/UT.
+      - level='district': aggregates all matching cases into 1 bubble per (State, District).
+    """
+    where_clauses = [LegalCase.latitude.is_not(None), LegalCase.longitude.is_not(None), LegalCase.state.is_not(None)]
+    if min_lat is not None:
+        where_clauses.append(LegalCase.latitude >= min_lat)
+    if max_lat is not None:
+        where_clauses.append(LegalCase.latitude <= max_lat)
+    if min_lon is not None:
+        where_clauses.append(LegalCase.longitude >= min_lon)
+    if max_lon is not None:
+        where_clauses.append(LegalCase.longitude <= max_lon)
+
+    if level == "state":
+        stmt = _apply_case_filters(
+            select(
+                LegalCase.state,
+                LegalCase.primary_crime_label,
+                func.count().label("cnt"),
+                func.avg(LegalCase.latitude).label("avg_lat"),
+                func.avg(LegalCase.longitude).label("avg_lon"),
+            ).where(*where_clauses),
+            court_level=court_level,
+            court_name=court_name,
+            crime_labels=crime_label,
+            state=state,
+            ipc_section=ipc_section,
+            year_from=year_from,
+            year_to=year_to,
+            search=search,
+        ).group_by(LegalCase.state, LegalCase.primary_crime_label)
+
+        rows = db.execute(stmt).all()
+        agg: dict[str, dict] = {}
+        for st, crime, cnt, lat, lon in rows:
+            if not st:
+                continue
+            entry = agg.setdefault(
+                st,
+                {"state": st, "district": None, "count": 0, "lat_w": 0.0, "lon_w": 0.0, "crimes": Counter()},
+            )
+            entry["count"] += cnt
+            entry["lat_w"] += float(lat) * cnt
+            entry["lon_w"] += float(lon) * cnt
+            if crime:
+                entry["crimes"][crime] += cnt
+    else:
+        stmt = _apply_case_filters(
+            select(
+                LegalCase.state,
+                LegalCase.district,
+                LegalCase.primary_crime_label,
+                func.count().label("cnt"),
+                func.avg(LegalCase.latitude).label("avg_lat"),
+                func.avg(LegalCase.longitude).label("avg_lon"),
+            ).where(*where_clauses),
+            court_level=court_level,
+            court_name=court_name,
+            crime_labels=crime_label,
+            state=state,
+            ipc_section=ipc_section,
+            year_from=year_from,
+            year_to=year_to,
+            search=search,
+        ).group_by(LegalCase.state, LegalCase.district, LegalCase.primary_crime_label)
+
+        rows = db.execute(stmt).all()
+        agg = {}
+        for st, dist, crime, cnt, lat, lon in rows:
+            if not st:
+                continue
+            key = f"{st}::{dist or '(State-Level)'}"
+            entry = agg.setdefault(
+                key,
+                {
+                    "state": st,
+                    "district": dist,
+                    "count": 0,
+                    "lat_w": 0.0,
+                    "lon_w": 0.0,
+                    "crimes": Counter(),
+                },
+            )
+            entry["count"] += cnt
+            entry["lat_w"] += float(lat) * cnt
+            entry["lon_w"] += float(lon) * cnt
+            if crime:
+                entry["crimes"][crime] += cnt
+
+    selected_crime_set = set(crime_label or [])
+    clusters = []
+    total_cases = 0
+    for key, e in sorted(agg.items(), key=lambda kv: -kv[1]["count"]):
+        cnt = e["count"]
+        total_cases += cnt
+        dom_slug = e["crimes"].most_common(1)[0][0] if e["crimes"] else "unlabeled"
+        if len(selected_crime_set) == 1:
+            dom_slug = next(iter(selected_crime_set))
+        label = f"{e['district']}, {e['state']}" if e["district"] else e["state"]
+        clusters.append(
+            {
+                "key": key,
+                "level": level,
+                "label": label,
+                "state": e["state"],
+                "district": e["district"],
+                "latitude": round(e["lat_w"] / cnt, 5),
+                "longitude": round(e["lon_w"] / cnt, 5),
+                "count": cnt,
+                "dominant_crime": dom_slug,
+                "dominant_crime_display": format_crime_label(dom_slug),
+                "color": get_crime_color(dom_slug),
+            }
+        )
+
+    return {
+        "level": level,
+        "total_cases": total_cases,
+        "num_clusters": len(clusters),
+        "clusters": clusters,
+    }
 
 
 @router.get("/api/cases/{case_id}")

@@ -50,6 +50,12 @@ class LegalCase(Base):
     cluster_dbscan: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     consensus_label: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
 
+    # 3-Layer Deduplication & Batch Audit Columns
+    file_hash: Mapped[Optional[str]] = mapped_column(String(64), index=True, nullable=True)
+    content_fingerprint: Mapped[Optional[str]] = mapped_column(String(64), index=True, nullable=True)
+    legal_key: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
+    batch_id: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
+
     summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
@@ -58,6 +64,23 @@ class LegalCase(Base):
     __table_args__ = (
         Index("ix_cases_court_crime_state", "court_level", "primary_crime_label", "state"),
         Index("ix_cases_year_crime", "judgment_year", "primary_crime_label"),
+        Index("ix_cases_lat_lon", "latitude", "longitude"),
+    )
+
+
+class IngestionBatch(Base):
+    __tablename__ = "ingestion_batches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_name: Mapped[str] = mapped_column(String(255))
+    total_scanned: Mapped[int] = mapped_column(Integer, default=0)
+    inserted_count: Mapped[int] = mapped_column(Integer, default=0)
+    enriched_count: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(32), default="completed")  # completed | rolled_back
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
 
 

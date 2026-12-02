@@ -65,13 +65,20 @@ with gr.Blocks(title="NyayaGeo — Indian Judicial Crime Analytics API") as demo
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT") or os.environ.get("GRADIO_SERVER_PORT") or 7860)
-    demo.launch(
+    launched_app, _, _ = demo.launch(
         server_name="0.0.0.0",
         server_port=port,
         prevent_thread_lock=True,
     )
-    # Insert FastAPI /api mount at index 0 so it takes priority BEFORE Gradio's SPA catch-all route
-    if getattr(demo, "app", None) is not None:
-        demo.app.router.routes.insert(0, Mount("/api", app=_PrefixRestoreASGI(fastapi_app, "/api")))
+    target_app = (
+        launched_app
+        or getattr(demo, "app", None)
+        or (getattr(getattr(demo, "server", None), "config", None) and demo.server.config.app)
+    )
+    if target_app is not None and hasattr(target_app, "router"):
+        target_app.router.routes.insert(0, Mount("/api", app=_PrefixRestoreASGI(fastapi_app, "/api")))
+        print(f"[NyayaGeo] Mounted FastAPI /api onto Gradio app ({len(target_app.router.routes)} routes)")
+    else:
+        print(f"[NyayaGeo] WARNING: Could not locate Gradio FastAPI app object: {type(target_app)}")
     while True:
         time.sleep(3600)

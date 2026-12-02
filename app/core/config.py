@@ -12,7 +12,10 @@ class Settings(BaseSettings):
     app_version: str = "1.0.0"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174,http://localhost:3000"
+    )
 
     database_url: str = f"sqlite:///{(DATA_DIR / 'legal_cases.db').as_posix()}"
     auto_seed_sample: bool = True

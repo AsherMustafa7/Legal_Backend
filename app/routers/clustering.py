@@ -10,7 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.db.models import ClusteringRun
-from app.services.clustering import run_comparative_clustering, serialize_clustering_run
+from app.services.clustering import (
+    compute_2d_cluster_projection,
+    run_comparative_clustering,
+    serialize_clustering_run,
+)
 
 router = APIRouter(prefix="/api/clustering", tags=["Clustering Engine"])
 
@@ -32,6 +36,26 @@ def list_clustering_runs(
         q = q.where(ClusteringRun.corpus_scope == corpus_scope)
     runs = db.scalars(q).all()
     return {"runs": [serialize_clustering_run(r) for r in runs]}
+
+
+@router.get("/projection")
+def get_cluster_projection_2d(
+    corpus_scope: str = Query(default="high_court", pattern="^(supreme_court|high_court|combined)$"),
+    algorithm: str = Query(default="kmeans", pattern="^(kmeans|gmm|lda|dbscan)$"),
+    k: int = Query(default=8, ge=2, le=20),
+    max_cases: int = Query(default=300, ge=30, le=600),
+    db: Session = Depends(get_db),
+):
+    try:
+        return compute_2d_cluster_projection(
+            db=db,
+            corpus_scope=corpus_scope,
+            algorithm=algorithm,
+            k=k,
+            max_cases=max_cases,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/run")

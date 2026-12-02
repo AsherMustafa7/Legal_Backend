@@ -117,15 +117,25 @@ def _sanitize_rows(
     non_null_defaults: dict[str, Any],
 ) -> list[dict[str, Any]]:
     now = datetime.now(timezone.utc)
+    ordered_cols = sorted(allowed_cols)
     cleaned: list[dict[str, Any]] = []
     for raw in rows:
-        item = {k: raw[k] for k in allowed_cols if k in raw}
+        item = {k: raw.get(k) for k in ordered_cols}
         for col, default_val in non_null_defaults.items():
             if item.get(col) is None:
                 item[col] = default_val
         item["created_at"] = now
         cleaned.append(item)
     return cleaned
+
+
+def _bulk_insert_multirow(db: Session, model: Any, rows: list[dict[str, Any]], sub_batch: int = 500) -> int:
+    """Execute single-roundtrip multi-row INSERT ... VALUES (...), (...) statements."""
+    if not rows:
+        return 0
+    for i in range(0, len(rows), sub_batch):
+        db.execute(insert(model).values(rows[i : i + sub_batch]))
+    return len(rows)
 
 
 @router.get("/batches")
@@ -157,14 +167,12 @@ def bulk_sync_dataset(payload: BulkSyncRequest, db: Session = Depends(get_db)):
     inserted_cases = 0
     if payload.cases:
         rows = _sanitize_rows(payload.cases, _CASE_SYNC_COLUMNS, _CASE_NON_NULL_DEFAULTS)
-        db.execute(insert(LegalCase), rows)
-        inserted_cases = len(rows)
+        inserted_cases = _bulk_insert_multirow(db, LegalCase, rows, sub_batch=500)
 
     inserted_runs = 0
     if payload.clustering_runs:
         runs = _sanitize_rows(payload.clustering_runs, _RUN_SYNC_COLUMNS, _RUN_NON_NULL_DEFAULTS)
-        db.execute(insert(ClusteringRun), runs)
-        inserted_runs = len(runs)
+        inserted_runs = _bulk_insert_multirow(db, ClusteringRun, runs, sub_batch=100)
 
     if payload.reset_pending_counter:
         row = db.get(SystemState, PENDING_COUNTER_KEY)

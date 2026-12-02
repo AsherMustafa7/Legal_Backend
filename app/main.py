@@ -9,6 +9,8 @@ from app.cli.import_legacy import auto_seed_if_empty
 from app.core.config import settings
 from app.db.database import SessionLocal, init_db
 from app.db.models import LegalCase
+from app.routers import extraction
+from app.services.extractor import is_ollama_available, is_spacy_available
 
 
 @asynccontextmanager
@@ -48,7 +50,11 @@ def create_app() -> FastAPI:
             "app": settings.app_name,
             "version": settings.app_version,
             "total_cases": total_cases,
+            "ollama_available": is_ollama_available(),
+            "spacy_available": is_spacy_available(),
         }
+
+    app.include_router(extraction.router)
 
     return app
 

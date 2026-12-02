@@ -1,0 +1,10 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.git/
+data/legal_cases.db
+data/legal_cases.db-*
+.env
+outputs/
+uploads/

@@ -33,6 +33,7 @@ from sklearn.preprocessing import Normalizer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.crime_taxonomy import format_crime_label, get_crime_color
 from app.db.models import ClusteringRun, LegalCase
 
 LEGAL_EXTRA_STOPWORDS = [
@@ -217,6 +218,95 @@ def run_comparative_clustering(
     return {
         "runs": [serialize_clustering_run(r) for r in created_runs],
         "pairwise": pairwise,
+    }
+
+
+def compute_2d_cluster_projection(
+    db: Session,
+    corpus_scope: str = "combined",
+    algorithm: str = "kmeans",
+    k: int = 8,
+    max_cases: int = 350,
+) -> dict:
+    """Project legal judgments into 2D coordinates for interactive cluster scatter visualization."""
+    q = select(LegalCase).where(LegalCase.summary.is_not(None))
+    if corpus_scope == "supreme_court":
+        q = q.where(LegalCase.court_level == "Supreme Court")
+    elif corpus_scope == "high_court":
+        q = q.where(LegalCase.court_level == "High Court")
+
+    cases = list(db.scalars(q.order_by(LegalCase.id.desc()).limit(max(30, min(max_cases, 600)))).all())
+    if len(cases) < 12:
+        raise ValueError(f"Need at least 12 cases to compute 2D projection (found {len(cases)}).")
+
+    docs: List[str] = []
+    primary_labels: List[str] = []
+    for c in cases:
+        ipc = " ".join(f"ipc_{s}" for s in json.loads(c.ipc_sections_json or "[]")[:8])
+        acts = " ".join(json.loads(c.acts_json or "[]")[:4])
+        docs.append(f"{c.case_title or ''} {acts} {ipc} {(c.summary or '')[:600]}")
+        primary_labels.append(c.primary_crime_label or "unlabeled")
+
+    stop_words = list(TfidfVectorizer(stop_words="english").get_stop_words() or []) + LEGAL_EXTRA_STOPWORDS
+    tfidf = TfidfVectorizer(max_features=1500, ngram_range=(1, 2), stop_words=stop_words, min_df=2)
+    X_tfidf = tfidf.fit_transform(docs)
+
+    n_comp = min(24, X_tfidf.shape[1] - 1, len(cases) - 2)
+    svd = TruncatedSVD(n_components=max(2, n_comp), random_state=42)
+    X_svd = Normalizer(copy=False).fit_transform(svd.fit_transform(X_tfidf))
+
+    eff_k = max(2, min(k, len(cases) // 4))
+    algo = algorithm.lower().strip()
+    if algo == "gmm":
+        preds = GaussianMixture(n_components=eff_k, covariance_type="diag", random_state=42).fit_predict(X_svd)
+    elif algo == "dbscan":
+        preds = DBSCAN(eps=0.45, min_samples=4, metric="cosine").fit_predict(X_svd)
+    elif algo == "lda":
+        X_cnt = CountVectorizer(max_features=1200, stop_words=stop_words, min_df=2).fit_transform(docs)
+        preds = LatentDirichletAllocation(n_components=eff_k, random_state=42, max_iter=12).fit_transform(X_cnt).argmax(axis=1)
+    else:
+        algo = "kmeans"
+        preds = KMeans(n_clusters=eff_k, random_state=42, n_init=10).fit_predict(X_svd)
+
+    sil, _, _ = _safe_metrics(X_svd, preds)
+    mapped_labels, _, _ = _assign_majority_seed_labels(preds, primary_labels)
+
+    # 2D projection: use UMAP if installed, otherwise 2D TruncatedSVD / PCA
+    embedding_method = "TF-IDF + SVD-2D"
+    try:
+        import umap  # type: ignore
+
+        coords_2d = umap.UMAP(n_components=2, random_state=42, metric="cosine").fit_transform(X_svd)
+        embedding_method = "TF-IDF + UMAP-2D"
+    except Exception:
+        coords_2d = X_svd[:, :2]
+
+    points = []
+    for i, c in enumerate(cases):
+        crime_slug = c.primary_crime_label or "unlabeled"
+        points.append(
+            {
+                "id": c.id,
+                "x": round(float(coords_2d[i, 0]), 4),
+                "y": round(float(coords_2d[i, 1]), 4),
+                "cluster_id": int(preds[i]),
+                "cluster_label": format_crime_label(mapped_labels[i]),
+                "primary_crime_label": crime_slug,
+                "primary_crime_display": format_crime_label(crime_slug),
+                "color": get_crime_color(crime_slug),
+                "court_level": c.court_level,
+                "state": c.state,
+                "case_title": (c.case_title or "Untitled Case")[:100],
+            }
+        )
+
+    return {
+        "corpus_scope": corpus_scope,
+        "algorithm": algo,
+        "embedding_method": embedding_method,
+        "num_points": len(points),
+        "silhouette_score": sil,
+        "points": points,
     }
 
 

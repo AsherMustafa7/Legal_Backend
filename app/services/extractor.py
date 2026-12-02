@@ -374,6 +374,11 @@ def detect_court_aware_location(
                 snippet = text_flat[max(0, pos - 70) : pos + 90]
                 if CONTEXT_RE.search(snippet):
                     score += 1.6
+                # Strongly prefer explicit incident-district markers ("District X", "P.S. X") over the HC bench seat ("HIGH COURT ... AT SHIMLA")
+                if re.search(r"\b(?:district|dist\.?|police station|p\.?s\.?|tehsil)\s*[:\-\–]?\s*" + re.escape(dn) + r"\b", text_n):
+                    score += 3.0
+                if re.search(r"high\s+court.{0,45}\b(?:at|of)\s+" + re.escape(dn) + r"\b", text_n):
+                    score -= 2.0
                 if dn in gpe_set:
                     score += 1.2
 
